@@ -254,7 +254,7 @@ END;
 $$;
 
 -- ============================================
--- Auto-create profile on auth.users signup
+-- Auto-create profile (+ shop / barber row) on auth.users signup
 -- Never allows self-assigning super_admin
 -- ============================================
 CREATE OR REPLACE FUNCTION public.handle_new_user()
@@ -267,6 +267,18 @@ DECLARE
     requested_role TEXT;
     safe_role TEXT;
     safe_phone TEXT;
+    safe_name TEXT;
+    v_shop_name TEXT;
+    v_shop_address TEXT;
+    v_shop_city TEXT;
+    v_shop_phone TEXT;
+    v_shop_desc TEXT;
+    v_shop_slug TEXT;
+    v_default_hours JSONB;
+    v_barber_shop_id UUID;
+    v_barber_specialties TEXT[];
+    v_barber_exp INT;
+    v_new_barber_id UUID;
 BEGIN
     requested_role := COALESCE(NEW.raw_user_meta_data ->> 'role', 'customer');
     IF requested_role IN ('customer', 'shop_owner', 'barber') THEN
@@ -275,17 +287,94 @@ BEGIN
         safe_role := 'customer';
     END IF;
 
+    safe_name := COALESCE(
+        NULLIF(TRIM(NEW.raw_user_meta_data ->> 'full_name'), ''),
+        split_part(COALESCE(NEW.email, 'user'), '@', 1)
+    );
+
     safe_phone := NULLIF(TRIM(COALESCE(NEW.raw_user_meta_data ->> 'phone', '')), '');
+    -- Avoid failing Auth signup if a test phone number is reused across roles
+    IF safe_phone IS NOT NULL AND EXISTS (SELECT 1 FROM public.profiles WHERE phone = safe_phone) THEN
+        safe_phone := NULL;
+    END IF;
 
     INSERT INTO public.profiles (id, role, full_name, phone, email)
-    VALUES (
-        NEW.id,
-        safe_role,
-        COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data ->> 'full_name'), ''), split_part(COALESCE(NEW.email, 'user'), '@', 1)),
-        safe_phone,
-        NEW.email
-    )
+    VALUES (NEW.id, safe_role, safe_name, safe_phone, NEW.email)
     ON CONFLICT (id) DO NOTHING;
+
+    -- Auto-create Shop record for shop_owner signups
+    IF safe_role = 'shop_owner' THEN
+        v_shop_name := NULLIF(TRIM(COALESCE(NEW.raw_user_meta_data ->> 'shop_name', '')), '');
+        IF v_shop_name IS NOT NULL THEN
+            v_shop_address := COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data ->> 'shop_address'), ''), 'Address pending');
+            v_shop_city := COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data ->> 'shop_city'), ''), 'City pending');
+            v_shop_phone := COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data ->> 'shop_phone'), ''), COALESCE(safe_phone, 'Not provided'));
+            v_shop_desc := NULLIF(TRIM(COALESCE(NEW.raw_user_meta_data ->> 'shop_description', '')), '');
+            v_shop_slug := TRIM(BOTH '-' FROM regexp_replace(LOWER(v_shop_name), '[^a-z0-9]+', '-', 'g'));
+            IF v_shop_slug = '' THEN
+                v_shop_slug := 'shop';
+            END IF;
+            IF EXISTS (SELECT 1 FROM public.shops WHERE slug = v_shop_slug) THEN
+                v_shop_slug := v_shop_slug || '-' || substr(replace(NEW.id::text, '-', ''), 1, 6);
+            END IF;
+
+            v_default_hours := '{
+                "monday":{"open":"09:00","close":"21:00","is_closed":false},
+                "tuesday":{"open":"09:00","close":"21:00","is_closed":false},
+                "wednesday":{"open":"09:00","close":"21:00","is_closed":false},
+                "thursday":{"open":"09:00","close":"21:00","is_closed":false},
+                "friday":{"open":"09:00","close":"21:00","is_closed":false},
+                "saturday":{"open":"09:00","close":"21:00","is_closed":false},
+                "sunday":{"open":"10:00","close":"20:00","is_closed":false}
+            }'::jsonb;
+
+            INSERT INTO public.shops (
+                owner_id, name, slug, description, address, city, phone, email,
+                status, operating_hours, is_active
+            ) VALUES (
+                NEW.id, v_shop_name, v_shop_slug, v_shop_desc, v_shop_address, v_shop_city,
+                v_shop_phone, NEW.email, 'pending', v_default_hours, TRUE
+            );
+        END IF;
+    END IF;
+
+    -- Auto-create Barber + barber_status record for barber signups
+    IF safe_role = 'barber' THEN
+        BEGIN
+            v_barber_shop_id := NULLIF(TRIM(COALESCE(NEW.raw_user_meta_data ->> 'shop_id', '')), '')::UUID;
+        EXCEPTION WHEN invalid_text_representation THEN
+            v_barber_shop_id := NULL;
+        END;
+
+        IF v_barber_shop_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.shops WHERE id = v_barber_shop_id) THEN
+            v_barber_specialties := ARRAY(
+                SELECT TRIM(x)
+                FROM unnest(string_to_array(COALESCE(NEW.raw_user_meta_data ->> 'specialties', 'Haircut, Beard Trim'), ',')) AS x
+                WHERE TRIM(x) <> ''
+            );
+            IF array_length(v_barber_specialties, 1) IS NULL THEN
+                v_barber_specialties := ARRAY['Haircut', 'Beard Trim'];
+            END IF;
+
+            BEGIN
+                v_barber_exp := GREATEST(0, COALESCE((NEW.raw_user_meta_data ->> 'years_experience')::INT, 1));
+            EXCEPTION WHEN invalid_text_representation THEN
+                v_barber_exp := 1;
+            END;
+
+            INSERT INTO public.barbers (
+                user_id, shop_id, display_name, bio, specialties, years_experience, is_available
+            ) VALUES (
+                NEW.id, v_barber_shop_id, safe_name,
+                'Professional barber & stylist', v_barber_specialties, v_barber_exp, TRUE
+            )
+            RETURNING id INTO v_new_barber_id;
+
+            INSERT INTO public.barber_status (barber_id, status)
+            VALUES (v_new_barber_id, 'idle')
+            ON CONFLICT (barber_id) DO NOTHING;
+        END IF;
+    END IF;
 
     RETURN NEW;
 END;
