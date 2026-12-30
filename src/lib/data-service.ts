@@ -981,3 +981,50 @@ export async function markNotificationReadRecord(notificationId: string): Promis
   const supabase = createClient();
   await supabase.from('notifications').update({ is_read: true }).eq('id', notificationId);
 }
+
+// ============================================
+// Admin Analytics — Commissions
+// ============================================
+export interface AdminCommissionRecord {
+  id: string;
+  shop_id: string;
+  booking_id: string;
+  amount: number;
+  rate_percentage: number;
+  status: 'pending' | 'collected' | 'waived';
+  created_at: string;
+}
+
+export async function fetchCommissionsAdmin(): Promise<AdminCommissionRecord[]> {
+  if (!isSupabaseConfigured()) return [];
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from('commissions')
+    .select('id, shop_id, booking_id, amount, rate_percentage, status, created_at')
+    .order('created_at', { ascending: false })
+    .limit(500);
+  if (error) throw error;
+  return (data as AdminCommissionRecord[]) ?? [];
+}
+
+export async function fetchAdminAnalyticsSnapshot() {
+  if (!isSupabaseConfigured()) {
+    return {
+      shops: mockShops,
+      barbers: mockBarbers,
+      bookings: [] as Booking[],
+      customers: [] as { id: string; full_name: string; phone: string | null; email: string | null; role: string; created_at: string }[],
+      commissions: [] as AdminCommissionRecord[],
+    };
+  }
+
+  const [shops, barbers, bookings, customers, commissions] = await Promise.all([
+    fetchAllShops(),
+    fetchAllBarbersAdmin(),
+    fetchAllBookingsAdmin(),
+    fetchAllCustomersAdmin(),
+    fetchCommissionsAdmin().catch(() => [] as AdminCommissionRecord[]),
+  ]);
+
+  return { shops, barbers, bookings, customers, commissions };
+}

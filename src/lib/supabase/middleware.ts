@@ -69,6 +69,7 @@ export async function updateSession(request: NextRequest) {
     pathname === '/contact' ||
     pathname === '/privacy' ||
     pathname === '/terms' ||
+    pathname === '/manifest.json' ||
     pathname.startsWith('/q/');
 
   const supabaseEnabled = isSupabaseConfigured();
