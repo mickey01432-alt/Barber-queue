@@ -1,6 +1,6 @@
 'use client';
 
-import { DollarSign, ArrowUpRight, CheckCircle2, Store } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { formatPrice } from '@/lib/utils';
 
 export default function AdminCommissionsPage() {

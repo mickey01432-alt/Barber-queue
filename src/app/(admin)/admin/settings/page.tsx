@@ -1,13 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { Settings, Save, Shield, MessageSquareShare, Bell, Database } from 'lucide-react';
+import { Save } from 'lucide-react';
 
 export default function AdminSettingsPage() {
   const [appName, setAppName] = useState('Mera Number');
   const [commissionRate, setCommissionRate] = useState('5');
   const [bufferTime, setBufferTime] = useState('5');
-  const [waApiKey, setWaApiKey] = useState('sk_live_wati_9874928174');
+  const [waApiKey, setWaApiKey] = useState('');
   const [saved, setSaved] = useState(false);
 
   const handleSave = (e: React.FormEvent) => {
@@ -49,9 +49,9 @@ export default function AdminSettingsPage() {
 
         <div className="input-group mb-6">
           <label className="input-label">WhatsApp Cloud API Key / Token</label>
-          <input className="input" type="password" value={waApiKey} onChange={e => setWaApiKey(e.target.value)} />
+          <input className="input" type="password" placeholder="Configure WHATSAPP_API_TOKEN in server environment" value={waApiKey} onChange={e => setWaApiKey(e.target.value)} />
           <p style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: 4 }}>
-            Used for automated turn alerts, queue reminders, and token notifications.
+            Store production secrets in server environment variables (<code>WHATSAPP_API_TOKEN</code>), never in client code.
           </p>
         </div>
 

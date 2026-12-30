@@ -1,33 +1,52 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import {
-  MapPin, Search, Star, Clock, Users, Filter,
+  MapPin, Search, Star, Clock, Users,
   SlidersHorizontal, ChevronRight, Scissors, Zap, Navigation
 } from 'lucide-react';
-import { mockShops } from '@/lib/mock-data';
-import { formatDistance, formatPrice, getGreeting, cn } from '@/lib/utils';
+import { fetchApprovedShops } from '@/lib/data-service';
+import { formatDistance, getGreeting, cn } from '@/lib/utils';
+import { ShopWithDistance } from '@/types';
 
 type SortOption = 'distance' | 'rating' | 'wait' | 'price';
 
 export default function CustomerHomePage() {
+  const [shops, setShops] = useState<ShopWithDistance[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('distance');
   const [showFilters, setShowFilters] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    fetchApprovedShops()
+      .then(data => {
+        if (active) setShops(data);
+      })
+      .catch(err => console.error('Failed to load shops', err))
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const filteredShops = useMemo(() => {
-    let shops = [...mockShops];
+    let list = [...shops];
 
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
-      shops = shops.filter(s =>
+      list = list.filter(s =>
         s.name.toLowerCase().includes(q) ||
-        s.address.toLowerCase().includes(q)
+        s.address.toLowerCase().includes(q) ||
+        s.city.toLowerCase().includes(q)
       );
     }
 
-    shops.sort((a, b) => {
+    list.sort((a, b) => {
       switch (sortBy) {
         case 'distance': return a.distance_km - b.distance_km;
         case 'rating': return b.rating - a.rating;
@@ -37,8 +56,8 @@ export default function CustomerHomePage() {
       }
     });
 
-    return shops;
-  }, [searchQuery, sortBy]);
+    return list;
+  }, [shops, searchQuery, sortBy]);
 
   return (
     <div className="customer-home">
@@ -94,14 +113,14 @@ export default function CustomerHomePage() {
         <div className="home-container">
           <div className="quick-actions stagger-children">
             <Link href="/customer/bookings" className="quick-action card card-interactive">
-              <div className="quick-action-icon" style={{ background: 'rgba(108, 92, 231, 0.15)' }}>
+              <div className="quick-action-icon" style={{ background: 'rgba(109, 8, 8, 0.22)' }}>
                 <Scissors size={22} color="var(--primary-light)" />
               </div>
               <span className="quick-action-label">Rebook Last</span>
             </Link>
             <Link href="/customer/home" className="quick-action card card-interactive">
-              <div className="quick-action-icon" style={{ background: 'rgba(0, 206, 201, 0.15)' }}>
-                <Zap size={22} color="var(--secondary)" />
+              <div className="quick-action-icon" style={{ background: 'rgba(117, 125, 111, 0.2)' }}>
+                <Zap size={22} color="var(--secondary-light)" />
               </div>
               <span className="quick-action-label">Quick Queue</span>
             </Link>
@@ -128,9 +147,20 @@ export default function CustomerHomePage() {
             <h2 style={{ fontSize: 'var(--text-xl)', fontWeight: 700 }}>
               Nearby Barber Shops
             </h2>
-            <span className="badge badge-info">{filteredShops.length} found</span>
+            <span className="badge badge-info">{loading ? 'Loading…' : `${filteredShops.length} found`}</span>
           </div>
 
+          {loading ? (
+            <div className="text-center" style={{ padding: 'var(--space-10)' }}>
+              <div className="spinner spinner-lg" style={{ margin: '0 auto' }}></div>
+            </div>
+          ) : filteredShops.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-state-icon"><Scissors size={32} /></div>
+              <h3 className="empty-state-title">No Shops Found</h3>
+              <p className="empty-state-description">Try a different search term or check back soon.</p>
+            </div>
+          ) : (
           <div className="shops-grid stagger-children">
             {filteredShops.map(shop => (
               <Link key={shop.id} href={`/customer/shop/${shop.slug}`} className="shop-card card card-interactive">
@@ -192,6 +222,7 @@ export default function CustomerHomePage() {
               </Link>
             ))}
           </div>
+          )}
         </div>
       </section>
 
@@ -210,8 +241,8 @@ export default function CustomerHomePage() {
         .home-hero-bg {
           position: absolute;
           inset: 0;
-          background: radial-gradient(circle at 20% 50%, rgba(108, 92, 231, 0.1), transparent 60%),
-                      radial-gradient(circle at 80% 20%, rgba(0, 206, 201, 0.06), transparent 50%);
+          background: radial-gradient(circle at 20% 50%, rgba(109, 8, 8, 0.25), transparent 60%),
+                      radial-gradient(circle at 80% 20%, rgba(117, 125, 111, 0.15), transparent 50%);
         }
 
         .home-hero-content {

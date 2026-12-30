@@ -3,7 +3,7 @@
    Core differentiator: Accurate live wait times
    ============================================ */
 
-import { QueueEntry, BarberStatus, Service, BarberService, ETAResult } from '@/types';
+import { BarberStatus, ETAResult } from '@/types';
 
 interface QueueItem {
   booking_id: string;

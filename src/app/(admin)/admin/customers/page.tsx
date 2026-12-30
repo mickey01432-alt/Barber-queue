@@ -1,28 +1,56 @@
 'use client';
 
-import { useState } from 'react';
-import { Users, Search, Phone, Mail, ShieldAlert } from 'lucide-react';
-import { getInitials } from '@/lib/utils';
+import { useState, useEffect } from 'react';
+import { Search } from 'lucide-react';
+import { fetchAllCustomersAdmin } from '@/lib/data-service';
+import { isSupabaseConfigured } from '@/lib/supabase/config';
+import { formatDate, getInitials } from '@/lib/utils';
+
+interface AdminCustomerRow {
+  id: string;
+  full_name: string;
+  phone: string | null;
+  email: string | null;
+  created_at: string;
+}
+
+const FALLBACK_CUSTOMERS: AdminCustomerRow[] = [
+  { id: 'usr-1', full_name: 'Aarav Singh', phone: '+91 99887 76655', email: 'aarav@email.com', created_at: '2024-06-01T00:00:00Z' },
+  { id: 'usr-2', full_name: 'Arjun Patel', phone: '+91 99876 54321', email: 'arjun.p@email.com', created_at: '2024-07-01T00:00:00Z' },
+];
 
 export default function AdminCustomersPage() {
+  const [customers, setCustomers] = useState<AdminCustomerRow[]>(
+    isSupabaseConfigured() ? [] : FALLBACK_CUSTOMERS
+  );
   const [search, setSearch] = useState('');
 
-  const customers = [
-    { id: 'usr-1', name: 'Aarav Singh', phone: '+91 99887 76655', email: 'aarav@email.com', city: 'Indore', bookings: 15, status: 'active', joined: 'Jun 2024' },
-    { id: 'usr-2', name: 'Arjun Patel', phone: '+91 99876 54321', email: 'arjun.p@email.com', city: 'Indore', bookings: 12, status: 'active', joined: 'Jul 2024' },
-    { id: 'usr-3', name: 'Rohit Verma', phone: '+91 88765 43210', email: 'rohit@email.com', city: 'Indore', bookings: 8, status: 'active', joined: 'Aug 2024' },
-    { id: 'usr-4', name: 'Suresh Gupta', phone: '+91 77654 32109', email: 'suresh.g@email.com', city: 'Indore', bookings: 5, status: 'active', joined: 'Sep 2024' },
-    { id: 'usr-5', name: 'Priya Mehta', phone: '+91 66543 21098', email: 'priya.m@email.com', city: 'Indore', bookings: 3, status: 'active', joined: 'Oct 2024' },
-  ];
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+    let active = true;
+    fetchAllCustomersAdmin()
+      .then(data => {
+        if (active) setCustomers(data);
+      })
+      .catch(console.error);
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const filtered = customers.filter(c => c.name.toLowerCase().includes(search.toLowerCase()) || c.phone.includes(search));
+  const filtered = customers.filter(
+    c =>
+      c.full_name.toLowerCase().includes(search.toLowerCase()) ||
+      (c.phone ?? '').includes(search) ||
+      (c.email ?? '').toLowerCase().includes(search.toLowerCase())
+  );
 
   return (
     <div className="animate-fadeIn">
       <div className="page-header">
         <div>
           <h1 className="page-title">Platform Customers</h1>
-          <p className="page-subtitle">Manage customer accounts, bookings history & account status</p>
+          <p className="page-subtitle">Manage registered customer accounts</p>
         </div>
       </div>
 
@@ -31,7 +59,7 @@ export default function AdminCustomersPage() {
         <input
           type="text"
           className="input"
-          placeholder="Search by customer name, phone..."
+          placeholder="Search by customer name, phone or email..."
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
@@ -44,27 +72,30 @@ export default function AdminCustomersPage() {
               <th>Customer</th>
               <th>Phone</th>
               <th>Email</th>
-              <th>City</th>
-              <th>Total Bookings</th>
               <th>Joined</th>
               <th>Status</th>
             </tr>
           </thead>
           <tbody>
+            {filtered.length === 0 && (
+              <tr>
+                <td colSpan={5} style={{ textAlign: 'center', padding: 'var(--space-6)', color: 'var(--text-muted)' }}>
+                  No registered customers found.
+                </td>
+              </tr>
+            )}
             {filtered.map(c => (
               <tr key={c.id}>
                 <td>
                   <div className="flex items-center gap-2">
-                    <div className="avatar avatar-xs">{getInitials(c.name)}</div>
-                    <strong>{c.name}</strong>
+                    <div className="avatar avatar-xs">{getInitials(c.full_name)}</div>
+                    <strong>{c.full_name}</strong>
                   </div>
                 </td>
-                <td style={{ fontSize: 'var(--text-xs)' }}>{c.phone}</td>
-                <td style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{c.email}</td>
-                <td>{c.city}</td>
-                <td><span className="badge badge-info">{c.bookings} bookings</span></td>
-                <td style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{c.joined}</td>
-                <td><span className="badge badge-success">{c.status}</span></td>
+                <td style={{ fontSize: 'var(--text-xs)' }}>{c.phone || '—'}</td>
+                <td style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{c.email || '—'}</td>
+                <td style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{formatDate(c.created_at)}</td>
+                <td><span className="badge badge-success">active</span></td>
               </tr>
             ))}
           </tbody>

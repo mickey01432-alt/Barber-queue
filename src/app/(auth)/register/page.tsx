@@ -3,45 +3,97 @@
 import { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Scissors, Mail, Lock, Phone, User, ArrowRight, Store } from 'lucide-react';
+import { Scissors, Mail, Lock, Phone, User, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { UserRole } from '@/types';
-import { setAuthSession } from '@/lib/auth';
+import { setAuthSession, getRoleHomePath } from '@/lib/auth';
+import { createClient } from '@/lib/supabase/client';
+import { isSupabaseConfigured } from '@/lib/supabase/config';
+
+type RegisterableRole = 'customer' | 'shop_owner' | 'barber';
 
 function RegisterContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const defaultRole = (searchParams.get('role') as UserRole) || 'customer';
+  const requested = searchParams.get('role');
+  const defaultRole: RegisterableRole =
+    requested === 'shop_owner' || requested === 'barber' ? requested : 'customer';
 
-  const [role, setRole] = useState<UserRole>(defaultRole);
+  const supabaseEnabled = isSupabaseConfigured();
+
+  const [role, setRole] = useState<RegisterableRole>(defaultRole);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmationMsg, setConfirmationMsg] = useState<string | null>(null);
 
-  const roles = [
-    { value: 'customer' as UserRole, label: 'Customer', icon: '👤', description: 'Book haircuts & join queues' },
-    { value: 'shop_owner' as UserRole, label: 'Shop Owner', icon: '🏪', description: 'Manage your barber shop' },
-    { value: 'barber' as UserRole, label: 'Barber', icon: '✂️', description: 'Manage your queue & services' },
+  const roles: { value: RegisterableRole; label: string; icon: string }[] = [
+    { value: 'customer', label: 'Customer', icon: '👤' },
+    { value: 'shop_owner', label: 'Shop Owner', icon: '🏪' },
+    { value: 'barber', label: 'Barber', icon: '✂️' },
   ];
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
+    setConfirmationMsg(null);
     setLoading(true);
 
-    setAuthSession({
-      role,
-      name: fullName || 'New User',
-      phone: phone || '+91 98765 43210',
-      email,
-    });
+    if (supabaseEnabled) {
+      try {
+        const supabase = createClient();
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: {
+            data: {
+              full_name: fullName.trim(),
+              phone: phone.trim(),
+              role,
+            },
+          },
+        });
 
-    setTimeout(() => {
-      let target = '/customer/home';
-      if (role === 'shop_owner') target = '/shop/dashboard';
-      else if (role === 'barber') target = '/barber/today';
-      window.location.href = target;
-    }, 400);
+        if (signUpError) {
+          setError(signUpError.message);
+          setLoading(false);
+          return;
+        }
+
+        if (data.session) {
+          router.push(getRoleHomePath(role as UserRole));
+          router.refresh();
+          return;
+        }
+
+        // Email confirmation is enabled in Supabase Auth
+        setConfirmationMsg(
+          'Account created! Please check your email inbox to confirm your account before signing in.'
+        );
+        setLoading(false);
+      } catch {
+        setError('Unable to create account right now. Please try again.');
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (process.env.NODE_ENV !== 'production') {
+      setAuthSession({
+        role,
+        name: fullName.trim() || 'New User',
+        phone: phone.trim(),
+        email: email.trim(),
+      });
+      router.push(getRoleHomePath(role));
+      router.refresh();
+      return;
+    }
+
+    setError('Registration service is not configured. Please contact support.');
+    setLoading(false);
   };
 
   return (
@@ -65,7 +117,7 @@ function RegisterContent() {
           </p>
         </div>
 
-        {/* Role Selection */}
+        {/* Role Selection (never allows self-registering as super_admin) */}
         <div className="role-grid">
           {roles.map(r => (
             <button
@@ -79,6 +131,46 @@ function RegisterContent() {
             </button>
           ))}
         </div>
+
+        {error && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-2)',
+              padding: 'var(--space-3)',
+              marginBottom: 'var(--space-4)',
+              borderRadius: 'var(--radius-md)',
+              background: 'rgba(255, 118, 117, 0.12)',
+              border: '1px solid var(--danger)',
+              color: 'var(--danger)',
+              fontSize: 'var(--text-sm)',
+            }}
+          >
+            <AlertCircle size={16} style={{ flexShrink: 0 }} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {confirmationMsg && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-2)',
+              padding: 'var(--space-3)',
+              marginBottom: 'var(--space-4)',
+              borderRadius: 'var(--radius-md)',
+              background: 'rgba(93, 140, 102, 0.15)',
+              border: '1px solid var(--success)',
+              color: 'var(--success)',
+              fontSize: 'var(--text-sm)',
+            }}
+          >
+            <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
+            <span>{confirmationMsg}</span>
+          </div>
+        )}
 
         <form onSubmit={handleRegister}>
           <div className="input-group" style={{ marginBottom: 'var(--space-4)' }}>
@@ -112,7 +204,7 @@ function RegisterContent() {
           </div>
 
           <div className="input-group" style={{ marginBottom: 'var(--space-4)' }}>
-            <label className="input-label">Email (Optional)</label>
+            <label className="input-label">Email Address</label>
             <div className="input-with-icon">
               <Mail size={18} className="input-icon" />
               <input
@@ -121,6 +213,8 @@ function RegisterContent() {
                 placeholder="you@email.com"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
+                required
+                autoComplete="email"
               />
             </div>
           </div>
@@ -132,11 +226,12 @@ function RegisterContent() {
               <input
                 type="password"
                 className="input"
-                placeholder="Create a password"
+                placeholder="Create a password (min 6 characters)"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 required
                 minLength={6}
+                autoComplete="new-password"
               />
             </div>
           </div>
@@ -178,35 +273,30 @@ function RegisterContent() {
           position: relative;
           overflow: hidden;
         }
-
         .auth-bg {
           position: absolute;
           inset: 0;
           pointer-events: none;
         }
-
         .orb {
           position: absolute;
           border-radius: 50%;
           filter: blur(100px);
         }
-
         .orb-1 {
           width: 500px;
           height: 500px;
-          background: rgba(108, 92, 231, 0.15);
+          background: rgba(109, 8, 8, 0.35);
           top: -200px;
           left: -100px;
         }
-
         .orb-2 {
           width: 400px;
           height: 400px;
-          background: rgba(0, 206, 201, 0.1);
+          background: rgba(117, 125, 111, 0.25);
           bottom: -150px;
           right: -100px;
         }
-
         .auth-card {
           width: 100%;
           max-width: 480px;
@@ -214,19 +304,16 @@ function RegisterContent() {
           position: relative;
           z-index: 1;
         }
-
         .auth-header {
           text-align: center;
           margin-bottom: var(--space-6);
         }
-
         .role-grid {
           display: grid;
           grid-template-columns: repeat(3, 1fr);
           gap: var(--space-2);
           margin-bottom: var(--space-6);
         }
-
         .role-option {
           display: flex;
           flex-direction: column;
@@ -240,27 +327,22 @@ function RegisterContent() {
           transition: all var(--transition-fast);
           font-family: var(--font-sans);
         }
-
         .role-option:hover {
           border-color: var(--primary);
         }
-
         .role-option.active {
-          border-color: var(--primary);
-          background: rgba(108, 92, 231, 0.1);
-          box-shadow: 0 0 0 1px var(--primary);
+          border-color: var(--primary-light);
+          background: rgba(109, 8, 8, 0.22);
+          box-shadow: 0 0 0 1px var(--primary-light);
         }
-
         .role-icon {
           font-size: var(--text-xl);
         }
-
         .role-label {
           font-size: var(--text-xs);
           font-weight: 600;
           color: var(--text-secondary);
         }
-
         .auth-footer {
           text-align: center;
           margin-top: var(--space-6);
@@ -274,11 +356,13 @@ function RegisterContent() {
 
 export default function RegisterPage() {
   return (
-    <Suspense fallback={
-      <div className="auth-page">
-        <div className="spinner spinner-lg"></div>
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div className="spinner spinner-lg"></div>
+        </div>
+      }
+    >
       <RegisterContent />
     </Suspense>
   );

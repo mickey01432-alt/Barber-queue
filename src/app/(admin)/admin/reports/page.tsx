@@ -1,7 +1,6 @@
 'use client';
 
-import { BarChart3, TrendingUp, Clock, Calendar, Zap, AlertCircle, ArrowUpRight } from 'lucide-react';
-import { formatPrice } from '@/lib/utils';
+import { Zap, ArrowUpRight } from 'lucide-react';
 
 export default function AdminReportsPage() {
   const busyPredictions = [
@@ -24,7 +23,7 @@ export default function AdminReportsPage() {
       {/* PRD Section 12: Busy-Time Prediction Module */}
       <div className="card card-solid mb-8" style={{ padding: 'var(--space-6)' }}>
         <div className="flex items-center gap-3 mb-4">
-          <div style={{ width: 40, height: 40, borderRadius: 'var(--radius-md)', background: 'rgba(108, 92, 231, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ width: 40, height: 40, borderRadius: 'var(--radius-md)', background: 'rgba(109, 8, 8, 0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Zap size={20} color="var(--primary-light)" />
           </div>
           <div>

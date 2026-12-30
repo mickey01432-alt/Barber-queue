@@ -4,9 +4,9 @@
    ============================================ */
 
 import {
-  Shop, Barber, Service, Booking, QueueEntry, BarberStatus,
+  Service, QueueEntry,
   Profile, ShopWithDistance, BarberWithStatus, ServiceHistory,
-  Notification, DashboardStats, ShopEarnings, MissedToken
+  Notification, DashboardStats, MissedToken
 } from '@/types';
 
 // ============================================

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState, useEffect } from 'react';
 import {
-  Scissors, MapPin, Clock, Star, Users, ArrowRight, Sparkles,
+  Scissors, MapPin, Clock, Users, ArrowRight, Sparkles,
   Zap, Shield, Smartphone, QrCode, Bell, ChevronRight, Menu, X
 } from 'lucide-react';
 
@@ -207,7 +207,7 @@ export default function LandingPage() {
 
           <div className="features-grid stagger-children">
             <div className="feature-card card card-interactive">
-              <div className="feature-icon" style={{ background: 'rgba(108, 92, 231, 0.15)' }}>
+              <div className="feature-icon" style={{ background: 'rgba(109, 8, 8, 0.22)' }}>
                 <MapPin size={24} color="var(--primary-light)" />
               </div>
               <h3 className="feature-title">Discover Nearby Shops</h3>
@@ -217,8 +217,8 @@ export default function LandingPage() {
             </div>
 
             <div className="feature-card card card-interactive">
-              <div className="feature-icon" style={{ background: 'rgba(0, 206, 201, 0.15)' }}>
-                <Clock size={24} color="var(--secondary)" />
+              <div className="feature-icon" style={{ background: 'rgba(117, 125, 111, 0.2)' }}>
+                <Clock size={24} color="var(--secondary-light)" />
               </div>
               <h3 className="feature-title">Live Queue & ETA</h3>
               <p className="feature-description">
@@ -436,14 +436,14 @@ export default function LandingPage() {
             </div>
             <div className="footer-links">
               <h6 className="footer-heading">Company</h6>
-              <a href="#">About</a>
-              <a href="#">Contact</a>
-              <a href="#">Support</a>
+              <Link href="/about">About</Link>
+              <Link href="/contact">Contact</Link>
+              <Link href="/contact#support">Support</Link>
             </div>
             <div className="footer-links">
               <h6 className="footer-heading">Legal</h6>
-              <a href="#">Privacy Policy</a>
-              <a href="#">Terms of Service</a>
+              <Link href="/privacy">Privacy Policy</Link>
+              <Link href="/terms">Terms of Service</Link>
             </div>
           </div>
           <div className="footer-bottom">
@@ -504,7 +504,7 @@ export default function LandingPage() {
         .orb-1 {
           width: 600px;
           height: 600px;
-          background: rgba(108, 92, 231, 0.15);
+          background: rgba(109, 8, 8, 0.35);
           top: -200px;
           left: -100px;
           animation: float 15s ease-in-out infinite;
@@ -513,7 +513,7 @@ export default function LandingPage() {
         .orb-2 {
           width: 400px;
           height: 400px;
-          background: rgba(0, 206, 201, 0.1);
+          background: rgba(117, 125, 111, 0.25);
           top: 100px;
           right: -100px;
           animation: float 20s ease-in-out infinite reverse;
@@ -522,7 +522,7 @@ export default function LandingPage() {
         .orb-3 {
           width: 300px;
           height: 300px;
-          background: rgba(253, 203, 110, 0.08);
+          background: rgba(238, 234, 215, 0.12);
           bottom: -100px;
           left: 30%;
           animation: float 18s ease-in-out infinite;
@@ -532,13 +532,13 @@ export default function LandingPage() {
           display: inline-flex;
           align-items: center;
           gap: var(--space-2);
-          background: rgba(108, 92, 231, 0.15);
-          border: 1px solid rgba(108, 92, 231, 0.3);
+          background: rgba(109, 8, 8, 0.25);
+          border: 1px solid rgba(109, 8, 8, 0.45);
           border-radius: var(--radius-full);
           padding: var(--space-2) var(--space-5);
           font-size: var(--text-sm);
           font-weight: 600;
-          color: var(--primary-light);
+          color: var(--accent-beige);
           margin-bottom: var(--space-6);
         }
 
@@ -627,8 +627,8 @@ export default function LandingPage() {
         }
 
         .demo-serving {
-          background: rgba(0, 206, 201, 0.08);
-          border: 1px solid rgba(0, 206, 201, 0.2);
+          background: rgba(117, 125, 111, 0.18);
+          border: 1px solid rgba(117, 125, 111, 0.35);
         }
 
         .demo-queue-customer {
@@ -829,7 +829,7 @@ export default function LandingPage() {
           content: '';
           position: absolute;
           inset: 0;
-          background: radial-gradient(circle at center, rgba(108, 92, 231, 0.1), transparent 70%);
+          background: radial-gradient(circle at center, rgba(109, 8, 8, 0.3), transparent 70%);
         }
 
         .cta-title {

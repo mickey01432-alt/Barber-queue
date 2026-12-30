@@ -1,14 +1,38 @@
 'use client';
 
-import { useState } from 'react';
-import { Scissors, Search, Star, Store, CheckCircle2, Coffee } from 'lucide-react';
-import { mockBarbers, mockShops } from '@/lib/mock-data';
+import { useState, useEffect } from 'react';
+import { Search, Star } from 'lucide-react';
+import { mockBarbers } from '@/lib/mock-data';
+import { fetchAllBarbersAdmin } from '@/lib/data-service';
+import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { getInitials } from '@/lib/utils';
+import type { BarberWithStatus } from '@/types';
+
+type AdminBarberRow = BarberWithStatus & { shop?: { name: string } | null };
 
 export default function AdminBarbersPage() {
+  const [barbers, setBarbers] = useState<AdminBarberRow[]>(
+    isSupabaseConfigured() ? [] : mockBarbers.map(b => ({ ...b, shop: { name: 'Royal Cuts Salon' } }))
+  );
   const [search, setSearch] = useState('');
 
-  const filtered = mockBarbers.filter(b => b.display_name.toLowerCase().includes(search.toLowerCase()));
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+    let active = true;
+    fetchAllBarbersAdmin()
+      .then(data => {
+        if (active) setBarbers(data);
+      })
+      .catch(console.error);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filtered = barbers.filter(b =>
+    b.display_name.toLowerCase().includes(search.toLowerCase()) ||
+    (b.shop?.name ?? '').toLowerCase().includes(search.toLowerCase())
+  );
 
   return (
     <div className="animate-fadeIn">
@@ -24,7 +48,7 @@ export default function AdminBarbersPage() {
         <input
           type="text"
           className="input"
-          placeholder="Search barber name..."
+          placeholder="Search barber or shop..."
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
@@ -43,6 +67,13 @@ export default function AdminBarbersPage() {
             </tr>
           </thead>
           <tbody>
+            {filtered.length === 0 && (
+              <tr>
+                <td colSpan={6} style={{ textAlign: 'center', padding: 'var(--space-6)', color: 'var(--text-muted)' }}>
+                  No barbers found.
+                </td>
+              </tr>
+            )}
             {filtered.map(b => (
               <tr key={b.id}>
                 <td>
@@ -51,11 +82,13 @@ export default function AdminBarbersPage() {
                     <strong>{b.display_name}</strong>
                   </div>
                 </td>
-                <td>Royal Cuts Salon</td>
+                <td>{b.shop?.name ?? '—'}</td>
                 <td>{b.years_experience} yrs</td>
                 <td>
                   <div className="flex gap-1 flex-wrap">
-                    {b.specialties.map(s => <span key={s} className="badge badge-primary" style={{ fontSize: '9px' }}>{s}</span>)}
+                    {b.specialties.map(s => (
+                      <span key={s} className="badge badge-primary" style={{ fontSize: '9px' }}>{s}</span>
+                    ))}
                   </div>
                 </td>
                 <td>
@@ -66,8 +99,8 @@ export default function AdminBarbersPage() {
                   </div>
                 </td>
                 <td>
-                  <span className={`badge ${b.is_on_break ? 'badge-warning' : 'badge-success'}`}>
-                    {b.is_on_break ? 'On Break' : 'Available'}
+                  <span className={`badge ${b.is_on_leave ? 'badge-danger' : b.is_on_break ? 'badge-warning' : 'badge-success'}`}>
+                    {b.is_on_leave ? 'On Leave' : b.is_on_break ? 'On Break' : 'Available'}
                   </span>
                 </td>
               </tr>

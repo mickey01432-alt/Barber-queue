@@ -1,42 +1,142 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  MapPin, Star, Clock, Users, Phone, ArrowLeft, Scissors,
-  Calendar, Zap, ChevronRight, Coffee, CheckCircle2, AlertCircle
+  MapPin, Star, Clock, Users, ArrowLeft, Scissors,
+  Calendar, Zap, ChevronRight, CheckCircle2, AlertCircle
 } from 'lucide-react';
-import { mockShops, mockBarbers, mockServices } from '@/lib/mock-data';
-import { formatPrice, formatDuration, formatTime, getInitials, cn } from '@/lib/utils';
-import { Barber, BarberWithStatus, Service, BookingType } from '@/types';
+import {
+  fetchShopBySlug,
+  fetchBarbersWithStatus,
+  fetchShopServices,
+  createBookingViaRPC,
+} from '@/lib/data-service';
+import { useCurrentUser } from '@/lib/use-current-user';
+import { formatPrice, formatDuration, getInitials, cn } from '@/lib/utils';
+import { ShopWithDistance, BarberWithStatus, Service, BookingType } from '@/types';
 
 type Step = 'info' | 'barber' | 'service' | 'mode' | 'confirm';
 
 export default function ShopProfilePage() {
   const params = useParams();
   const router = useRouter();
-  const shop = mockShops.find(s => s.slug === params.slug) || mockShops[0];
+  const currentUser = useCurrentUser();
+  const shopSlug = (params.slug as string) || 'royal-cuts-salon';
+
+  const [shop, setShop] = useState<ShopWithDistance | null>(null);
+  const [barbers, setBarbers] = useState<BarberWithStatus[]>([]);
+  const [services, setServices] = useState<Service[]>([]);
+  const [pageLoading, setPageLoading] = useState(true);
 
   const [step, setStep] = useState<Step>('info');
   const [selectedBarber, setSelectedBarber] = useState<BarberWithStatus | null>(null);
-  const [selectedService, setSelectedService] = useState<Service | null>(null);
+  const [selectedServices, setSelectedServices] = useState<Service[]>([]);
   const [bookingMode, setBookingMode] = useState<BookingType>('queue');
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedTime, setSelectedTime] = useState('');
   const [bookingConfirmed, setBookingConfirmed] = useState(false);
+  const [confirmedToken, setConfirmedToken] = useState<number>(104);
+  const [confirmedWait, setConfirmedWait] = useState<number>(0);
   const [loading, setLoading] = useState(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
 
-  const barbers = mockBarbers.filter(b => b.shop_id === shop.id);
-  const services = mockServices.filter(s => s.shop_id === shop.id);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const shopData = await fetchShopBySlug(shopSlug);
+        if (!active || !shopData) {
+          if (active) setPageLoading(false);
+          return;
+        }
+        const [barberData, serviceData] = await Promise.all([
+          fetchBarbersWithStatus(shopData.id),
+          fetchShopServices(shopData.id),
+        ]);
+        if (!active) return;
+        setShop(shopData);
+        setBarbers(barberData);
+        setServices(serviceData);
+      } catch (err) {
+        console.error('Failed to load shop', err);
+      } finally {
+        if (active) setPageLoading(false);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, [shopSlug]);
 
-  const handleConfirmBooking = () => {
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      setBookingConfirmed(true);
-    }, 1500);
+  const totalPrice = selectedServices.reduce((sum, s) => sum + s.price, 0);
+  const totalDuration = selectedServices.reduce((sum, s) => sum + s.duration_minutes, 0);
+
+  const toggleService = (service: Service) => {
+    setSelectedServices(prev =>
+      prev.some(s => s.id === service.id)
+        ? prev.filter(s => s.id !== service.id)
+        : [...prev, service]
+    );
   };
+
+  const handleConfirmBooking = async () => {
+    if (!shop || !selectedBarber || selectedServices.length === 0) return;
+    setBookingError(null);
+    setLoading(true);
+    try {
+      const scheduledIso =
+        bookingMode === 'scheduled' && selectedDate && selectedTime
+          ? new Date(`${selectedDate} ${selectedTime}`).toISOString()
+          : null;
+      const notes =
+        selectedServices.length > 1
+          ? `Services: ${selectedServices.map(s => s.name).join(', ')}`
+          : null;
+
+      const result = await createBookingViaRPC({
+        shopId: shop.id,
+        barberId: selectedBarber.id,
+        serviceId: selectedServices[0].id,
+        customerName: currentUser.name || 'Customer',
+        customerPhone: currentUser.phone || 'Not provided',
+        bookingType: bookingMode,
+        source: 'app',
+        scheduledAt: scheduledIso,
+        notes,
+      });
+
+      setConfirmedToken(result.token_number);
+      setConfirmedWait(result.estimated_wait_minutes);
+      setBookingConfirmed(true);
+    } catch (err) {
+      setBookingError(err instanceof Error ? err.message : 'Unable to confirm booking. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (pageLoading) {
+    return (
+      <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div className="spinner spinner-lg"></div>
+      </div>
+    );
+  }
+
+  if (!shop) {
+    return (
+      <div className="empty-state" style={{ padding: 'var(--space-10)' }}>
+        <AlertCircle size={40} color="var(--danger)" />
+        <h3 className="empty-state-title">Shop Not Found</h3>
+        <Link href="/customer/home" className="btn btn-primary" style={{ marginTop: 'var(--space-4)' }}>
+          Back to Shops
+        </Link>
+      </div>
+    );
+  }
 
   const getBarberStatusLabel = (barber: BarberWithStatus) => {
     if (barber.is_on_leave) return { label: 'On Leave', cls: 'badge-danger' };
@@ -62,7 +162,7 @@ export default function ShopProfilePage() {
           <div className="confirm-details card card-solid">
             <div className="confirm-row">
               <span className="confirm-label">Token Number</span>
-              <span className="token token-active" style={{ fontSize: 'var(--text-2xl)' }}>#104</span>
+              <span className="token token-active" style={{ fontSize: 'var(--text-2xl)' }}>#{confirmedToken}</span>
             </div>
             <hr className="divider" />
             <div className="confirm-row">
@@ -74,8 +174,18 @@ export default function ShopProfilePage() {
               <span style={{ fontWeight: 600 }}>{selectedBarber?.display_name}</span>
             </div>
             <div className="confirm-row">
-              <span className="confirm-label">Service</span>
-              <span style={{ fontWeight: 600 }}>{selectedService?.name}</span>
+              <span className="confirm-label">Services</span>
+              <div style={{ textAlign: 'right' }}>
+                {selectedServices.map(s => (
+                  <div key={s.id} style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
+                    {s.icon} {s.name}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="confirm-row">
+              <span className="confirm-label">Total Duration</span>
+              <span style={{ fontWeight: 600 }}>{formatDuration(totalDuration)}</span>
             </div>
             <div className="confirm-row">
               <span className="confirm-label">Type</span>
@@ -89,7 +199,7 @@ export default function ShopProfilePage() {
                 <div className="confirm-row">
                   <span className="confirm-label">Estimated Wait</span>
                   <span className="eta-display text-gradient" style={{ fontSize: 'var(--text-2xl)' }}>
-                    ~{selectedBarber?.estimated_wait}<span className="eta-unit" style={{ fontSize: 'var(--text-sm)' }}>min</span>
+                    ~{confirmedWait || selectedBarber?.estimated_wait || 0}<span className="eta-unit" style={{ fontSize: 'var(--text-sm)' }}>min</span>
                   </span>
                 </div>
                 <div className="confirm-row">
@@ -99,9 +209,9 @@ export default function ShopProfilePage() {
               </>
             )}
             <div className="confirm-row">
-              <span className="confirm-label">Price</span>
+              <span className="confirm-label">Total Price</span>
               <span style={{ fontWeight: 700, color: 'var(--primary-light)' }}>
-                {formatPrice(selectedService?.price || 0)}
+                {formatPrice(totalPrice)}
               </span>
             </div>
           </div>
@@ -302,37 +412,68 @@ export default function ShopProfilePage() {
           </div>
         )}
 
-        {/* Step: Service Selection */}
+        {/* Step: Service Selection — Multi-select */}
         {step === 'service' && (
           <div className="animate-fadeInUp">
-            <h2 style={{ fontSize: 'var(--text-2xl)', marginBottom: 'var(--space-2)' }}>Select Service</h2>
+            <h2 style={{ fontSize: 'var(--text-2xl)', marginBottom: 'var(--space-2)' }}>Select Services</h2>
             <p style={{ color: 'var(--text-muted)', marginBottom: 'var(--space-6)', fontSize: 'var(--text-sm)' }}>
-              With {selectedBarber?.display_name}
+              With {selectedBarber?.display_name} &mdash; pick one or more
             </p>
 
             <div className="service-list">
-              {services.map(service => (
-                <div
-                  key={service.id}
-                  className={cn('service-option', selectedService?.id === service.id && 'selected')}
-                  onClick={() => {
-                    setSelectedService(service);
-                    setStep('mode');
-                  }}
-                >
-                  <div className="service-option-info">
-                    <div className="service-option-name">
-                      <span style={{ marginRight: 'var(--space-2)' }}>{service.icon}</span>
-                      {service.name}
+              {services.map(service => {
+                const isSelected = selectedServices.some(s => s.id === service.id);
+                return (
+                  <div
+                    key={service.id}
+                    className={cn('service-option service-option-multi', isSelected && 'selected')}
+                    onClick={() => toggleService(service)}
+                  >
+                    {/* Custom checkbox */}
+                    <div className={cn('svc-checkbox', isSelected && 'svc-checkbox-checked')}>
+                      {isSelected && (
+                        <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                          <path d="M2 6l3 3 5-5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                        </svg>
+                      )}
                     </div>
-                    <div className="service-option-duration">
-                      <Clock size={12} style={{ marginRight: 4 }} />
-                      {formatDuration(service.duration_minutes)}
+
+                    <div className="service-option-info">
+                      <div className="service-option-name">
+                        <span style={{ marginRight: 'var(--space-2)' }}>{service.icon}</span>
+                        {service.name}
+                      </div>
+                      <div className="service-option-duration">
+                        <Clock size={12} style={{ marginRight: 4 }} />
+                        {formatDuration(service.duration_minutes)}
+                      </div>
                     </div>
+                    <div className="service-option-price">{formatPrice(service.price)}</div>
                   </div>
-                  <div className="service-option-price">{formatPrice(service.price)}</div>
+                );
+              })}
+            </div>
+
+            {/* Sticky summary bar */}
+            <div className={cn('service-summary-bar', selectedServices.length > 0 && 'service-summary-bar-visible')}>
+              <div className="service-summary-info">
+                <div className="service-summary-count">
+                  {selectedServices.length} service{selectedServices.length !== 1 ? 's' : ''} selected
                 </div>
-              ))}
+                <div className="service-summary-meta">
+                  <span><Clock size={13} style={{ marginRight: 4, verticalAlign: 'middle' }} />{formatDuration(totalDuration)}</span>
+                  <span className="service-summary-dot" />
+                  <span style={{ fontWeight: 700, color: 'var(--primary)' }}>{formatPrice(totalPrice)}</span>
+                </div>
+              </div>
+              <button
+                className="btn btn-primary"
+                disabled={selectedServices.length === 0}
+                onClick={() => setStep('mode')}
+              >
+                Continue
+                <ChevronRight size={16} />
+              </button>
             </div>
           </div>
         )}
@@ -342,7 +483,7 @@ export default function ShopProfilePage() {
           <div className="animate-fadeInUp">
             <h2 style={{ fontSize: 'var(--text-2xl)', marginBottom: 'var(--space-2)' }}>How Do You Want to Book?</h2>
             <p style={{ color: 'var(--text-muted)', marginBottom: 'var(--space-6)', fontSize: 'var(--text-sm)' }}>
-              {selectedService?.name} with {selectedBarber?.display_name}
+              {selectedServices.map(s => s.name).join(' + ')} with {selectedBarber?.display_name}
             </p>
 
             <div className="mode-options">
@@ -350,8 +491,8 @@ export default function ShopProfilePage() {
                 className={cn('mode-card card card-interactive', bookingMode === 'queue' && 'card-highlight')}
                 onClick={() => setBookingMode('queue')}
               >
-                <div className="mode-icon" style={{ background: 'rgba(0, 206, 201, 0.15)' }}>
-                  <Zap size={28} color="var(--secondary)" />
+                <div className="mode-icon" style={{ background: 'rgba(117, 125, 111, 0.22)' }}>
+                  <Zap size={28} color="var(--secondary-light)" />
                 </div>
                 <h3 style={{ marginBottom: 'var(--space-2)' }}>Join Live Queue</h3>
                 <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-4)' }}>
@@ -373,7 +514,7 @@ export default function ShopProfilePage() {
                 className={cn('mode-card card card-interactive', bookingMode === 'scheduled' && 'card-highlight')}
                 onClick={() => setBookingMode('scheduled')}
               >
-                <div className="mode-icon" style={{ background: 'rgba(108, 92, 231, 0.15)' }}>
+                <div className="mode-icon" style={{ background: 'rgba(109, 8, 8, 0.25)' }}>
                   <Calendar size={28} color="var(--primary-light)" />
                 </div>
                 <h3 style={{ marginBottom: 'var(--space-2)' }}>Schedule Appointment</h3>
@@ -437,13 +578,20 @@ export default function ShopProfilePage() {
                   <span>Barber</span>
                   <strong>{selectedBarber?.display_name}</strong>
                 </div>
-                <div className="confirm-row">
-                  <span>Service</span>
-                  <strong>{selectedService?.icon} {selectedService?.name}</strong>
+                <div className="confirm-row" style={{ alignItems: 'flex-start' }}>
+                  <span>Services</span>
+                  <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {selectedServices.map(s => (
+                      <div key={s.id} style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                        <strong>{s.icon} {s.name}</strong>
+                        <span style={{ color: 'var(--primary)', fontWeight: 600 }}>{formatPrice(s.price)}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
                 <div className="confirm-row">
-                  <span>Duration</span>
-                  <strong>{formatDuration(selectedService?.duration_minutes || 0)}</strong>
+                  <span>Total Duration</span>
+                  <strong>{formatDuration(totalDuration)}</strong>
                 </div>
                 <div className="confirm-row">
                   <span>Mode</span>
@@ -461,11 +609,18 @@ export default function ShopProfilePage() {
                 <div className="confirm-row">
                   <span style={{ fontSize: 'var(--text-lg)', fontWeight: 600 }}>Total</span>
                   <span style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--primary-light)' }}>
-                    {formatPrice(selectedService?.price || 0)}
+                    {formatPrice(totalPrice)}
                   </span>
                 </div>
               </div>
             </div>
+
+            {bookingError && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 'var(--space-3)', marginBottom: 'var(--space-4)', borderRadius: 'var(--radius-md)', border: '1px solid var(--danger)', color: 'var(--danger)', fontSize: 'var(--text-sm)' }}>
+                <AlertCircle size={16} />
+                <span>{bookingError}</span>
+              </div>
+            )}
 
             <button
               className="btn btn-primary btn-xl"
@@ -616,11 +771,88 @@ export default function ShopProfilePage() {
           flex-wrap: wrap;
         }
 
-        /* Service list */
+        /* Service list — multi-select */
         .service-list {
           display: flex;
           flex-direction: column;
           gap: var(--space-3);
+          padding-bottom: 100px; /* space for summary bar */
+        }
+
+        .service-option-multi {
+          display: grid;
+          grid-template-columns: auto 1fr auto;
+          align-items: center;
+          gap: var(--space-3);
+        }
+
+        .svc-checkbox {
+          width: 22px;
+          height: 22px;
+          border-radius: 6px;
+          border: 2px solid var(--border);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          transition: all var(--transition-fast);
+          background: var(--bg-elevated);
+        }
+
+        .svc-checkbox-checked {
+          background: var(--primary);
+          border-color: var(--primary);
+          box-shadow: 0 0 0 3px var(--primary-glow);
+        }
+
+        /* Summary bar */
+        .service-summary-bar {
+          position: fixed;
+          bottom: 0;
+          left: 0;
+          right: 0;
+          background: var(--bg-elevated);
+          border-top: 1px solid var(--border);
+          padding: var(--space-4) var(--space-6);
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: var(--space-4);
+          box-shadow: 0 -4px 24px rgba(109,8,8,0.10);
+          transform: translateY(100%);
+          transition: transform var(--transition-slow);
+          z-index: var(--z-sticky);
+        }
+
+        .service-summary-bar-visible {
+          transform: translateY(0);
+        }
+
+        .service-summary-info {
+          display: flex;
+          flex-direction: column;
+          gap: var(--space-1);
+        }
+
+        .service-summary-count {
+          font-weight: 700;
+          font-size: var(--text-sm);
+          color: var(--text-primary);
+        }
+
+        .service-summary-meta {
+          display: flex;
+          align-items: center;
+          gap: var(--space-2);
+          font-size: var(--text-sm);
+          color: var(--text-muted);
+        }
+
+        .service-summary-dot {
+          width: 4px;
+          height: 4px;
+          border-radius: 50%;
+          background: var(--border);
         }
 
         /* Mode options */

@@ -1,12 +1,16 @@
 'use client';
 
 import {
-  Store, Users, Scissors, Calendar, DollarSign, TrendingUp,
-  ArrowUpRight, ArrowDownRight, Activity, CheckCircle2, XCircle,
-  Clock, Star, BarChart3, AlertTriangle
+  Store, Users, Scissors, Calendar, DollarSign,
+  ArrowUpRight, Activity, CheckCircle2,
+  Clock, Star, AlertTriangle
 } from 'lucide-react';
 import { mockShops } from '@/lib/mock-data';
 import { formatPrice, getInitials } from '@/lib/utils';
+
+// Deterministic mock values to avoid hydration mismatches (no Math.random in render)
+const MOCK_BOOKINGS = [142, 87, 211, 63, 178, 95, 130, 55];
+const MOCK_REVENUE  = [42500, 18900, 61000, 11200, 53700, 22400, 38100, 14600];
 
 export default function AdminDashboardPage() {
   return (
@@ -30,7 +34,7 @@ export default function AdminDashboardPage() {
       <div className="grid grid-4 stagger-children" style={{ marginBottom: 'var(--space-8)' }}>
         <div className="card stat-card">
           <div className="flex justify-between items-start mb-4">
-            <div style={{ width: 44, height: 44, borderRadius: 'var(--radius-md)', background: 'rgba(108, 92, 231, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ width: 44, height: 44, borderRadius: 'var(--radius-md)', background: 'rgba(109, 8, 8, 0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Store size={22} color="var(--primary-light)" />
             </div>
             <span className="stat-change stat-change-up"><ArrowUpRight size={14} /> +5</span>
@@ -41,18 +45,18 @@ export default function AdminDashboardPage() {
 
         <div className="card stat-card">
           <div className="flex justify-between items-start mb-4">
-            <div style={{ width: 44, height: 44, borderRadius: 'var(--radius-md)', background: 'rgba(0, 206, 201, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Users size={22} color="var(--secondary)" />
+            <div style={{ width: 44, height: 44, borderRadius: 'var(--radius-md)', background: 'rgba(117, 125, 111, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Users size={22} color="var(--secondary-light)" />
             </div>
             <span className="stat-change stat-change-up"><ArrowUpRight size={14} /> +234</span>
           </div>
-          <div className="stat-value" style={{ color: 'var(--secondary)' }}>12,450</div>
+          <div className="stat-value" style={{ color: 'var(--secondary-light)' }}>12,450</div>
           <div className="stat-label">Total Customers</div>
         </div>
 
         <div className="card stat-card">
           <div className="flex justify-between items-start mb-4">
-            <div style={{ width: 44, height: 44, borderRadius: 'var(--radius-md)', background: 'rgba(0, 184, 148, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ width: 44, height: 44, borderRadius: 'var(--radius-md)', background: 'rgba(93, 140, 102, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Calendar size={22} color="var(--success)" />
             </div>
             <span className="stat-change stat-change-up"><ArrowUpRight size={14} /> +15%</span>
@@ -154,8 +158,8 @@ export default function AdminDashboardPage() {
                         {shop.rating}
                       </div>
                     </td>
-                    <td style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>{Math.round(Math.random() * 200 + 50)}</td>
-                    <td style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>{formatPrice(Math.round(Math.random() * 50000 + 10000))}</td>
+                    <td style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>{MOCK_BOOKINGS[i % MOCK_BOOKINGS.length]}</td>
+                    <td style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>{formatPrice(MOCK_REVENUE[i % MOCK_REVENUE.length])}</td>
                     <td>
                       <span className={`badge ${shop.status === 'approved' ? 'badge-success' : 'badge-warning'}`}>
                         {shop.status}

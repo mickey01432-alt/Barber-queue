@@ -2,11 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Scissors, Home, CalendarDays, Clock, User, Bell, Search } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { Scissors, Home, CalendarDays, Clock, User, Bell } from 'lucide-react';
+import { cn, getInitials } from '@/lib/utils';
+import { useCurrentUser } from '@/lib/use-current-user';
 
 export default function CustomerLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const currentUser = useCurrentUser();
+  const initials = getInitials(currentUser.name || 'U');
 
   const navItems = [
     { href: '/customer/home', icon: Home, label: 'Home' },
@@ -48,7 +51,7 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
             }}></span>
           </Link>
           <Link href="/customer/profile" className="avatar avatar-sm" style={{ fontSize: 'var(--text-xs)' }}>
-            AS
+            {initials}
           </Link>
         </div>
       </header>

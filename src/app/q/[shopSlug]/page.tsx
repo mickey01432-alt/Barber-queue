@@ -1,55 +1,132 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   Scissors, Phone, User, Clock, Zap, CheckCircle2,
-  Calendar, Star, MapPin, Sparkles, MessageSquareShare, ArrowRight
+  Calendar, Star, MapPin, ArrowRight, AlertCircle
 } from 'lucide-react';
-import { mockShops, mockBarbers, mockServices } from '@/lib/mock-data';
+import {
+  fetchShopBySlug,
+  fetchBarbersWithStatus,
+  fetchShopServices,
+  createBookingViaRPC,
+} from '@/lib/data-service';
 import { formatPrice, formatDuration, getInitials, cn } from '@/lib/utils';
-import { BarberWithStatus, Service, BookingType } from '@/types';
+import { ShopWithDistance, BarberWithStatus, Service, BookingType } from '@/types';
 
 export default function QRShopBookingPage() {
   const params = useParams();
   const shopSlug = (params.shopSlug as string) || 'royal-cuts-salon';
-  const shop = mockShops.find(s => s.slug === shopSlug) || mockShops[0];
 
-  const barbers = mockBarbers.filter(b => b.shop_id === shop.id);
-  const services = mockServices.filter(s => s.shop_id === shop.id);
+  const [shop, setShop] = useState<ShopWithDistance | null>(null);
+  const [barbers, setBarbers] = useState<BarberWithStatus[]>([]);
+  const [services, setServices] = useState<Service[]>([]);
+  const [pageLoading, setPageLoading] = useState(true);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   const [step, setStep] = useState<'contact' | 'selection' | 'success'>('contact');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [selectedBarber, setSelectedBarber] = useState<BarberWithStatus>(barbers[0] || mockBarbers[0]);
-  const [selectedService, setSelectedService] = useState<Service>(services[0] || mockServices[0]);
+  const [selectedBarber, setSelectedBarber] = useState<BarberWithStatus | null>(null);
+  const [selectedService, setSelectedService] = useState<Service | null>(null);
   const [bookingMode, setBookingMode] = useState<BookingType>('queue');
   const [loading, setLoading] = useState(false);
-  const [generatedToken, setGeneratedToken] = useState(105);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [generatedToken, setGeneratedToken] = useState<number>(101);
+  const [estimatedWait, setEstimatedWait] = useState<number>(0);
 
-  const handleJoinQueue = (e: React.FormEvent) => {
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const shopData = await fetchShopBySlug(shopSlug);
+        if (!active) return;
+        if (!shopData) {
+          setPageError('Shop not found or currently unavailable.');
+          setPageLoading(false);
+          return;
+        }
+        const [barberData, serviceData] = await Promise.all([
+          fetchBarbersWithStatus(shopData.id),
+          fetchShopServices(shopData.id),
+        ]);
+        if (!active) return;
+        setShop(shopData);
+        setBarbers(barberData);
+        setServices(serviceData);
+        setSelectedBarber(barberData[0] ?? null);
+        setSelectedService(serviceData[0] ?? null);
+      } catch {
+        if (active) setPageError('Unable to load shop details right now.');
+      } finally {
+        if (active) setPageLoading(false);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, [shopSlug]);
+
+  const handleJoinQueue = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !phone) return;
+    if (!shop || !selectedBarber || !selectedService || !name.trim() || !phone.trim()) return;
+    setSubmitError(null);
     setLoading(true);
 
-    setTimeout(() => {
-      setGeneratedToken(Math.floor(Math.random() * 800) + 100);
-      setLoading(false);
+    try {
+      const result = await createBookingViaRPC({
+        shopId: shop.id,
+        barberId: selectedBarber.id,
+        serviceId: selectedService.id,
+        customerName: name.trim(),
+        customerPhone: phone.trim(),
+        bookingType: bookingMode,
+        source: 'qr',
+      });
+      setGeneratedToken(result.token_number);
+      setEstimatedWait(result.estimated_wait_minutes);
       setStep('success');
-    }, 1200);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Could not join queue. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
+
+  if (pageLoading) {
+    return (
+      <div className="qr-booking-page">
+        <div className="spinner spinner-lg"></div>
+      </div>
+    );
+  }
+
+  if (pageError || !shop) {
+    return (
+      <div className="qr-booking-page">
+        <div className="card card-solid text-center" style={{ padding: 'var(--space-8)', maxWidth: 420 }}>
+          <AlertCircle size={40} color="var(--danger)" style={{ margin: '0 auto var(--space-4)' }} />
+          <h2 style={{ marginBottom: 'var(--space-2)' }}>Shop Unavailable</h2>
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 'var(--space-6)' }}>
+            {pageError || 'This booking link is no longer active.'}
+          </p>
+          <Link href="/" className="btn btn-primary">Go Home</Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="qr-booking-page">
-      {/* Background Orbs */}
       <div className="qr-bg">
         <div className="orb orb-1"></div>
         <div className="orb orb-2"></div>
       </div>
 
       <div className="qr-container">
-        {/* Header Branding */}
         <div className="qr-header text-center">
           <div className="header-logo" style={{ justifyContent: 'center', marginBottom: 'var(--space-2)' }}>
             <div className="header-logo-icon">
@@ -63,7 +140,6 @@ export default function QRShopBookingPage() {
           </span>
         </div>
 
-        {/* Shop Overview Mini-Card */}
         <div className="card qr-shop-card animate-fadeInUp">
           <div className="flex items-center gap-4">
             <div className="qr-shop-icon">
@@ -88,12 +164,11 @@ export default function QRShopBookingPage() {
           </div>
         </div>
 
-        {/* Form Container */}
         {step === 'contact' && (
-          <form onSubmit={e => { e.preventDefault(); if (name && phone) setStep('selection'); }} className="card card-solid animate-fadeInUp" style={{ padding: 'var(--space-6)' }}>
+          <form onSubmit={e => { e.preventDefault(); if (name.trim() && phone.trim()) setStep('selection'); }} className="card card-solid animate-fadeInUp" style={{ padding: 'var(--space-6)' }}>
             <h3 style={{ fontSize: 'var(--text-base)', marginBottom: 'var(--space-2)' }}>Step 1: Your Details</h3>
             <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-5)' }}>
-              We&apos;ll send your live token and WhatsApp arrival alerts to this number.
+              Enter your name and mobile number to reserve your live queue token.
             </p>
 
             <div className="input-group" style={{ marginBottom: 'var(--space-4)' }}>
@@ -112,7 +187,7 @@ export default function QRShopBookingPage() {
             </div>
 
             <div className="input-group" style={{ marginBottom: 'var(--space-6)' }}>
-              <label className="input-label">WhatsApp Mobile Number</label>
+              <label className="input-label">Mobile Number</label>
               <div className="input-with-icon">
                 <Phone size={18} className="input-icon" />
                 <input
@@ -136,17 +211,22 @@ export default function QRShopBookingPage() {
         {step === 'selection' && (
           <form onSubmit={handleJoinQueue} className="card card-solid animate-fadeInUp" style={{ padding: 'var(--space-6)' }}>
             <div className="flex justify-between items-center mb-4">
-              <h3 style={{ fontSize: 'var(--text-base)' }}>Step 2: Choose Barber & Service</h3>
+              <h3 style={{ fontSize: 'var(--text-base)' }}>Step 2: Choose Barber &amp; Service</h3>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setStep('contact')}>Edit Details</button>
             </div>
 
-            {/* Barber Selection */}
+            {submitError && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', color: 'var(--danger)', fontSize: 'var(--text-xs)', padding: 'var(--space-3)', border: '1px solid var(--danger)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-4)' }}>
+                <AlertCircle size={14} /> {submitError}
+              </div>
+            )}
+
             <label className="input-label" style={{ marginBottom: 'var(--space-2)', display: 'block' }}>Select Preferred Barber</label>
             <div className="qr-barbers-grid" style={{ marginBottom: 'var(--space-5)' }}>
               {barbers.map(barber => (
                 <div
                   key={barber.id}
-                  className={cn('card card-interactive qr-barber-chip', selectedBarber.id === barber.id && 'selected')}
+                  className={cn('card card-interactive qr-barber-chip', selectedBarber?.id === barber.id && 'selected')}
                   onClick={() => setSelectedBarber(barber)}
                 >
                   <div className="avatar avatar-sm">{getInitials(barber.display_name)}</div>
@@ -163,13 +243,12 @@ export default function QRShopBookingPage() {
               ))}
             </div>
 
-            {/* Service Selection */}
             <label className="input-label" style={{ marginBottom: 'var(--space-2)', display: 'block' }}>Select Service</label>
             <div className="qr-services-grid" style={{ marginBottom: 'var(--space-5)' }}>
               {services.map(svc => (
                 <div
                   key={svc.id}
-                  className={cn('service-option', selectedService.id === svc.id && 'selected')}
+                  className={cn('service-option', selectedService?.id === svc.id && 'selected')}
                   onClick={() => setSelectedService(svc)}
                   style={{ padding: 'var(--space-3)' }}
                 >
@@ -190,7 +269,6 @@ export default function QRShopBookingPage() {
               ))}
             </div>
 
-            {/* Mode selection */}
             <div className="flex gap-3 mb-6">
               <button
                 type="button"
@@ -210,7 +288,12 @@ export default function QRShopBookingPage() {
               </button>
             </div>
 
-            <button type="submit" className="btn btn-primary btn-xl" style={{ width: '100%' }} disabled={loading}>
+            <button
+              type="submit"
+              className="btn btn-primary btn-xl"
+              style={{ width: '100%' }}
+              disabled={loading || !selectedBarber || !selectedService}
+            >
               {loading ? (
                 <span className="spinner" style={{ width: 20, height: 20 }}></span>
               ) : (
@@ -220,8 +303,7 @@ export default function QRShopBookingPage() {
           </form>
         )}
 
-        {/* Success Screen */}
-        {step === 'success' && (
+        {step === 'success' && selectedBarber && selectedService && (
           <div className="card card-solid animate-scaleIn text-center" style={{ padding: 'var(--space-8)' }}>
             <div className="confirm-icon" style={{ marginBottom: 'var(--space-4)' }}>
               <CheckCircle2 size={56} color="var(--success)" style={{ margin: '0 auto' }} />
@@ -229,7 +311,7 @@ export default function QRShopBookingPage() {
 
             <h2 style={{ fontSize: 'var(--text-2xl)', marginBottom: 'var(--space-1)' }}>You&apos;re in the Queue!</h2>
             <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 'var(--space-6)' }}>
-              Token and live status sent to WhatsApp <strong>{phone}</strong>
+              Keep this token number handy for <strong>{name}</strong> ({phone}).
             </p>
 
             <div className="card" style={{ background: 'var(--bg-surface)', padding: 'var(--space-5)', marginBottom: 'var(--space-6)', textAlign: 'left' }}>
@@ -248,22 +330,11 @@ export default function QRShopBookingPage() {
               </div>
               <div className="flex justify-between items-center mb-2" style={{ fontSize: 'var(--text-sm)' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Estimated Wait</span>
-                <strong className="text-gradient">~{selectedBarber.estimated_wait} minutes</strong>
+                <strong className="text-gradient">~{estimatedWait} minutes</strong>
               </div>
               <div className="flex justify-between items-center" style={{ fontSize: 'var(--text-sm)' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Pay at Shop</span>
                 <strong style={{ color: 'var(--primary-light)' }}>{formatPrice(selectedService.price)}</strong>
-              </div>
-            </div>
-
-            {/* WhatsApp Notification Simulation Banner */}
-            <div className="wa-alert animate-fadeIn" style={{ marginBottom: 'var(--space-6)' }}>
-              <MessageSquareShare size={18} color="#25D366" />
-              <div style={{ textAlign: 'left', fontSize: 'var(--text-xs)' }}>
-                <strong style={{ color: '#25D366' }}>WhatsApp Confirmation Sent:</strong>
-                <p style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
-                  &ldquo;Hi {name}, your Mera Number token is #{generatedToken} with {selectedBarber.display_name}. ETA: ~{selectedBarber.estimated_wait} min. We will notify you when it&apos;s time to leave.&rdquo;
-                </p>
               </div>
             </div>
 
@@ -289,62 +360,53 @@ export default function QRShopBookingPage() {
           position: relative;
           overflow: hidden;
         }
-
         .qr-bg {
           position: absolute;
           inset: 0;
           pointer-events: none;
         }
-
         .orb-1 {
           width: 500px;
           height: 500px;
-          background: rgba(108, 92, 231, 0.15);
+          background: rgba(109, 8, 8, 0.35);
           top: -150px;
           left: -150px;
         }
-
         .orb-2 {
           width: 400px;
           height: 400px;
-          background: rgba(0, 206, 201, 0.1);
+          background: rgba(117, 125, 111, 0.25);
           bottom: -150px;
           right: -150px;
         }
-
         .qr-container {
           width: 100%;
           max-width: 500px;
           position: relative;
           z-index: 1;
         }
-
         .qr-header {
           margin-bottom: var(--space-4);
         }
-
         .qr-shop-card {
           padding: var(--space-4);
           margin-bottom: var(--space-4);
         }
-
         .qr-shop-icon {
           width: 44px;
           height: 44px;
           border-radius: var(--radius-md);
-          background: rgba(108, 92, 231, 0.15);
+          background: rgba(109, 8, 8, 0.25);
           display: flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
         }
-
         .qr-barbers-grid {
           display: flex;
           flex-direction: column;
           gap: var(--space-2);
         }
-
         .qr-barber-chip {
           display: flex;
           align-items: center;
@@ -353,27 +415,15 @@ export default function QRShopBookingPage() {
           border: 1px solid var(--border);
           transition: all var(--transition-fast);
         }
-
         .qr-barber-chip.selected {
-          border-color: var(--primary);
-          background: rgba(108, 92, 231, 0.1);
-          box-shadow: 0 0 0 1px var(--primary);
+          border-color: var(--primary-light);
+          background: rgba(109, 8, 8, 0.22);
+          box-shadow: 0 0 0 1px var(--primary-light);
         }
-
         .qr-services-grid {
           display: flex;
           flex-direction: column;
           gap: var(--space-2);
-        }
-
-        .wa-alert {
-          display: flex;
-          align-items: flex-start;
-          gap: var(--space-3);
-          padding: var(--space-3) var(--space-4);
-          background: rgba(37, 211, 102, 0.08);
-          border: 1px solid rgba(37, 211, 102, 0.3);
-          border-radius: var(--radius-md);
         }
       `}</style>
     </div>

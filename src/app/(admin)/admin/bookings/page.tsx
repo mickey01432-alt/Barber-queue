@@ -1,21 +1,66 @@
 'use client';
 
-import { useState } from 'react';
-import { Calendar, Search, Clock, DollarSign } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Search } from 'lucide-react';
+import { fetchAllBookingsAdmin } from '@/lib/data-service';
+import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { formatPrice, getInitials } from '@/lib/utils';
 
+interface AdminBookingRow {
+  id: string;
+  customer: string;
+  shop: string;
+  barber: string;
+  service: string;
+  type: string;
+  token: number;
+  status: string;
+  price: number;
+}
+
+const FALLBACK_BOOKINGS: AdminBookingRow[] = [
+  { id: 'b-101', customer: 'Arjun Patel', shop: 'Royal Cuts Salon', barber: 'Rajesh Kumar', service: 'Haircut + Beard', type: 'queue', token: 101, status: 'completed', price: 200 },
+  { id: 'b-102', customer: 'Rohit Verma', shop: 'Royal Cuts Salon', barber: 'Rajesh Kumar', service: 'Haircut', type: 'queue', token: 102, status: 'in_service', price: 150 },
+  { id: 'b-103', customer: 'Suresh Gupta', shop: 'Royal Cuts Salon', barber: 'Rajesh Kumar', service: 'Haircut + Beard', type: 'walkin', token: 103, status: 'waiting', price: 200 },
+];
+
 export default function AdminBookingsPage() {
+  const [bookings, setBookings] = useState<AdminBookingRow[]>(
+    isSupabaseConfigured() ? [] : FALLBACK_BOOKINGS
+  );
   const [search, setSearch] = useState('');
 
-  const bookings = [
-    { id: 'b-101', customer: 'Arjun Patel', shop: 'Royal Cuts Salon', barber: 'Rajesh Kumar', service: 'Haircut + Beard', type: 'queue', token: 101, status: 'completed', price: 200, time: '10:15 AM' },
-    { id: 'b-102', customer: 'Rohit Verma', shop: 'Royal Cuts Salon', barber: 'Rajesh Kumar', service: 'Haircut', type: 'queue', token: 102, status: 'in_service', price: 150, time: '10:45 AM' },
-    { id: 'b-103', customer: 'Suresh Gupta', shop: 'Royal Cuts Salon', barber: 'Rajesh Kumar', service: 'Haircut + Beard', type: 'walkin', token: 103, status: 'waiting', price: 200, time: '11:05 AM' },
-    { id: 'b-104', customer: 'Priya Mehta', shop: 'Urban Barbershop', barber: 'Amit Sharma', service: 'Hair Styling', type: 'qr', token: 104, status: 'waiting', price: 250, time: '11:15 AM' },
-    { id: 'b-105', customer: 'Aarav Singh', shop: 'The Gentleman\'s Den', barber: 'Vikram Singh', service: 'Hot Towel Shave', type: 'scheduled', token: 105, status: 'confirmed', price: 120, time: '02:30 PM' },
-  ];
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+    let active = true;
+    fetchAllBookingsAdmin()
+      .then(list => {
+        if (!active) return;
+        setBookings(
+          list.map(b => ({
+            id: b.id,
+            customer: b.customer_name,
+            shop: b.shop?.name ?? '—',
+            barber: b.barber?.display_name ?? '—',
+            service: b.service?.name ?? '—',
+            type: b.source,
+            token: b.token_number,
+            status: b.status,
+            price: b.service?.price ?? 0,
+          }))
+        );
+      })
+      .catch(console.error);
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const filtered = bookings.filter(b => b.customer.toLowerCase().includes(search.toLowerCase()) || b.shop.toLowerCase().includes(search.toLowerCase()));
+  const filtered = bookings.filter(
+    b =>
+      b.customer.toLowerCase().includes(search.toLowerCase()) ||
+      b.shop.toLowerCase().includes(search.toLowerCase())
+  );
 
   return (
     <div className="animate-fadeIn">
@@ -52,6 +97,13 @@ export default function AdminBookingsPage() {
             </tr>
           </thead>
           <tbody>
+            {filtered.length === 0 && (
+              <tr>
+                <td colSpan={8} style={{ textAlign: 'center', padding: 'var(--space-6)', color: 'var(--text-muted)' }}>
+                  No bookings found yet.
+                </td>
+              </tr>
+            )}
             {filtered.map(b => (
               <tr key={b.id}>
                 <td><span className="token" style={{ fontSize: '10px' }}>#{b.token}</span></td>
@@ -74,7 +126,8 @@ export default function AdminBookingsPage() {
                   <span className={`badge ${
                     b.status === 'completed' ? 'badge-success' :
                     b.status === 'in_service' ? 'badge-live' :
-                    b.status === 'confirmed' ? 'badge-primary' : 'badge-warning'
+                    b.status === 'confirmed' ? 'badge-primary' :
+                    b.status === 'cancelled' ? 'badge-danger' : 'badge-warning'
                   }`}>
                     {b.status}
                   </span>

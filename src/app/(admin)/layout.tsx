@@ -1,17 +1,27 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   Scissors, LayoutDashboard, Store, Users, Calendar,
   BarChart3, DollarSign, Settings, Bell, Menu, X, LogOut, Shield, Activity
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, getInitials } from '@/lib/utils';
 import { useState } from 'react';
+import { useCurrentUser } from '@/lib/use-current-user';
+import { signOutUser } from '@/lib/auth';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const currentUser = useCurrentUser();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const handleSignOut = async () => {
+    await signOutUser();
+    router.push('/login');
+    router.refresh();
+  };
 
   const navItems = [
     { href: '/admin/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
@@ -42,7 +52,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
         <div className="flex items-center gap-3">
           <button className="btn btn-ghost btn-icon"><Bell size={20} /></button>
-          <div className="avatar avatar-sm" style={{ fontSize: 'var(--text-xs)', background: 'linear-gradient(135deg, #FF7675, #fd79a8)' }}>SA</div>
+          <div className="avatar avatar-sm" style={{ fontSize: 'var(--text-xs)', background: 'linear-gradient(135deg, #FF7675, #fd79a8)' }}>
+            {getInitials(currentUser.name || 'SA')}
+          </div>
         </div>
       </header>
 
@@ -75,13 +87,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="sidebar-section" style={{ marginTop: 'auto', paddingTop: 'var(--space-8)' }}>Account</div>
         <nav className="sidebar-nav">
           <button
-            onClick={() => {
-              if (typeof window !== 'undefined') {
-                document.cookie = 'meranumber_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';
-                localStorage.removeItem('meranumber_session');
-                window.location.href = '/login';
-              }
-            }}
+            onClick={handleSignOut}
             className="sidebar-link"
             style={{ width: '100%', background: 'none', border: 'none', textAlign: 'left', cursor: 'pointer' }}
           >

@@ -1,77 +1,104 @@
 'use client';
 
-import { useState } from 'react';
-import {
-  Scissors, Plus, Star, Users, Clock, Coffee,
-  MoreVertical, Edit2, Trash2, CheckCircle2, XCircle
-} from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Plus, Star, Coffee, Trash2, AlertCircle } from 'lucide-react';
 import { mockBarbers } from '@/lib/mock-data';
-import { getInitials, cn } from '@/lib/utils';
+import {
+  fetchBarbersWithStatus,
+  createBarberRecord,
+  deleteBarberRecord,
+  toggleBarberBreakRecord,
+} from '@/lib/data-service';
+import { useCurrentUser } from '@/lib/use-current-user';
+import { isSupabaseConfigured } from '@/lib/supabase/config';
+import { getInitials } from '@/lib/utils';
 import { BarberWithStatus } from '@/types';
 
 export default function ShopBarbersPage() {
-  const [barbers, setBarbers] = useState<BarberWithStatus[]>(mockBarbers);
+  const currentUser = useCurrentUser();
+  const shopId = currentUser.shop?.id ?? (isSupabaseConfigured() ? '' : 'shop-1');
+
+  const [barbers, setBarbers] = useState<BarberWithStatus[]>(isSupabaseConfigured() ? [] : mockBarbers);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newBarberName, setNewBarberName] = useState('');
   const [newBarberSpecialty, setNewBarberSpecialty] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleAddBarber = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newBarberName) return;
-
-    const newBarber: BarberWithStatus = {
-      id: `barber-${Date.now()}`,
-      user_id: `user-${Date.now()}`,
-      shop_id: 'shop-1',
-      display_name: newBarberName,
-      avatar_url: null,
-      bio: 'Professional stylist & barber',
-      rating: 5.0,
-      total_ratings: 0,
-      is_available: true,
-      is_on_break: false,
-      break_until: null,
-      is_on_leave: false,
-      leave_until: null,
-      specialties: newBarberSpecialty ? [newBarberSpecialty] : ['Haircut', 'Beard Styling'],
-      years_experience: 3,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      barber_status: {
-        barber_id: `barber-${Date.now()}`,
-        current_booking_id: null,
-        status: 'idle',
-        current_service_started_at: null,
-        break_started_at: null,
-        break_duration_minutes: null,
-        updated_at: new Date().toISOString(),
-      },
-      queue_length: 0,
-      estimated_wait: 0,
-      services: [],
+  useEffect(() => {
+    if (!shopId || !isSupabaseConfigured()) return;
+    let active = true;
+    fetchBarbersWithStatus(shopId)
+      .then(data => {
+        if (active) setBarbers(data);
+      })
+      .catch(err => {
+        if (active) setError(err instanceof Error ? err.message : 'Failed to load barbers.');
+      });
+    return () => {
+      active = false;
     };
+  }, [shopId]);
 
-    setBarbers([newBarber, ...barbers]);
-    setNewBarberName('');
-    setNewBarberSpecialty('');
-    setShowAddModal(false);
+  const handleAddBarber = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newBarberName.trim()) return;
+    setError(null);
+    setSubmitting(true);
+
+    try {
+      const created = await createBarberRecord({
+        shopId: shopId || 'shop-1',
+        displayName: newBarberName.trim(),
+        specialty: newBarberSpecialty,
+      });
+      setBarbers(prev => [created, ...prev]);
+      setNewBarberName('');
+      setNewBarberSpecialty('');
+      setShowAddModal(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add barber.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleToggleBreak = (barberId: string) => {
-    setBarbers(barbers.map(b => {
-      if (b.id === barberId) {
-        const nextBreak = !b.is_on_break;
-        return {
-          ...b,
-          is_on_break: nextBreak,
-          barber_status: b.barber_status ? {
-            ...b.barber_status,
-            status: nextBreak ? 'on_break' : 'idle',
-          } : null,
-        };
-      }
-      return b;
-    }));
+  const handleToggleBreak = async (barberId: string) => {
+    const target = barbers.find(b => b.id === barberId);
+    if (!target) return;
+    const nextBreak = !target.is_on_break;
+
+    setBarbers(prev =>
+      prev.map(b =>
+        b.id === barberId
+          ? {
+              ...b,
+              is_on_break: nextBreak,
+              barber_status: b.barber_status
+                ? { ...b.barber_status, status: nextBreak ? 'on_break' : 'idle' }
+                : null,
+            }
+          : b
+      )
+    );
+
+    try {
+      await toggleBarberBreakRecord(barberId, nextBreak, 15);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update barber status.');
+    }
+  };
+
+  const handleDeleteBarber = async (barberId: string) => {
+    setError(null);
+    const prev = barbers;
+    setBarbers(list => list.filter(b => b.id !== barberId));
+    try {
+      await deleteBarberRecord(barberId);
+    } catch (err) {
+      setBarbers(prev);
+      setError(err instanceof Error ? err.message : 'Failed to remove barber.');
+    }
   };
 
   return (
@@ -79,13 +106,19 @@ export default function ShopBarbersPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Manage Barbers</h1>
-          <p className="page-subtitle">Add, edit, and track shop barber team & availability</p>
+          <p className="page-subtitle">Add, edit, and track shop barber team &amp; availability</p>
         </div>
         <button className="btn btn-primary" onClick={() => setShowAddModal(true)}>
           <Plus size={18} />
           Add New Barber
         </button>
       </div>
+
+      {error && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 'var(--space-3)', marginBottom: 'var(--space-4)', borderRadius: 'var(--radius-md)', border: '1px solid var(--danger)', color: 'var(--danger)', fontSize: 'var(--text-sm)' }}>
+          <AlertCircle size={15} /> {error}
+        </div>
+      )}
 
       <div className="grid grid-3 stagger-children">
         {barbers.map(barber => {
@@ -161,7 +194,8 @@ export default function ShopBarbersPage() {
                   <button
                     className="btn btn-sm btn-ghost"
                     style={{ color: 'var(--danger)' }}
-                    onClick={() => setBarbers(barbers.filter(b => b.id !== barber.id))}
+                    onClick={() => handleDeleteBarber(barber.id)}
+                    aria-label="Remove barber"
                   >
                     <Trash2 size={14} />
                   </button>
@@ -172,7 +206,13 @@ export default function ShopBarbersPage() {
         })}
       </div>
 
-      {/* Add Modal */}
+      {barbers.length === 0 && (
+        <div className="empty-state">
+          <h3 className="empty-state-title">No Barbers Yet</h3>
+          <p className="empty-state-description">Add your first barber to start accepting bookings.</p>
+        </div>
+      )}
+
       {showAddModal && (
         <div className="modal-backdrop" onClick={() => setShowAddModal(false)}>
           <div className="modal" onClick={e => e.stopPropagation()}>
@@ -194,11 +234,11 @@ export default function ShopBarbersPage() {
                   />
                 </div>
                 <div className="input-group" style={{ marginBottom: 'var(--space-4)' }}>
-                  <label className="input-label">Primary Specialty</label>
+                  <label className="input-label">Specialties (comma separated)</label>
                   <input
                     type="text"
                     className="input"
-                    placeholder="e.g. Skin Fades & Beard Sculpting"
+                    placeholder="e.g. Skin Fades, Beard Sculpting"
                     value={newBarberSpecialty}
                     onChange={e => setNewBarberSpecialty(e.target.value)}
                   />
@@ -206,7 +246,9 @@ export default function ShopBarbersPage() {
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-ghost" onClick={() => setShowAddModal(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Add Barber</button>
+                <button type="submit" className="btn btn-primary" disabled={submitting}>
+                  {submitting ? 'Adding…' : 'Add Barber'}
+                </button>
               </div>
             </form>
           </div>

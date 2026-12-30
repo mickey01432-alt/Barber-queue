@@ -1,21 +1,76 @@
 'use client';
 
-import { useState } from 'react';
-import { Calendar, Clock, Phone, CheckCircle2, XCircle, Search, Filter } from 'lucide-react';
-import { mockBarbers, mockServices } from '@/lib/mock-data';
+import { useState, useEffect } from 'react';
+import { Clock, CheckCircle2, XCircle, Search } from 'lucide-react';
+import { fetchShopBookings, updateBookingStatusRecord } from '@/lib/data-service';
+import { useCurrentUser } from '@/lib/use-current-user';
+import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { formatPrice, getInitials } from '@/lib/utils';
 
+interface ShopAppointmentRow {
+  id: string;
+  name: string;
+  phone: string;
+  barber: string;
+  service: string;
+  time: string;
+  status: string;
+  price: number;
+}
+
+const FALLBACK_APPOINTMENTS: ShopAppointmentRow[] = [
+  { id: 'apt-1', name: 'Rohan Deshmukh', phone: '+91 98765 11223', barber: 'Rajesh Kumar', service: 'Haircut + Beard', time: '10:30 AM', status: 'confirmed', price: 200 },
+  { id: 'apt-2', name: 'Karthik Rao', phone: '+91 97654 22334', barber: 'Amit Sharma', service: 'Hair Styling', time: '11:15 AM', status: 'pending', price: 250 },
+  { id: 'apt-3', name: 'Manish Pandey', phone: '+91 96543 33445', barber: 'Vikram Singh', service: 'Hot Towel Shave', time: '02:00 PM', status: 'confirmed', price: 120 },
+];
+
 export default function ShopAppointmentsPage() {
+  const currentUser = useCurrentUser();
+  const shopId = currentUser.shop?.id ?? (isSupabaseConfigured() ? '' : 'shop-1');
+
+  const [appointments, setAppointments] = useState<ShopAppointmentRow[]>(
+    isSupabaseConfigured() ? [] : FALLBACK_APPOINTMENTS
+  );
   const [filter, setFilter] = useState<'all' | 'pending' | 'confirmed' | 'completed'>('all');
   const [search, setSearch] = useState('');
 
-  const appointments = [
-    { id: 'apt-1', name: 'Rohan Deshmukh', phone: '+91 98765 11223', barber: 'Rajesh Kumar', service: 'Haircut + Beard', time: '10:30 AM', date: 'Today', status: 'confirmed', price: 200 },
-    { id: 'apt-2', name: 'Karthik Rao', phone: '+91 97654 22334', barber: 'Amit Sharma', service: 'Hair Styling', time: '11:15 AM', date: 'Today', status: 'pending', price: 250 },
-    { id: 'apt-3', name: 'Manish Pandey', phone: '+91 96543 33445', barber: 'Vikram Singh', service: 'Hot Towel Shave', time: '02:00 PM', date: 'Today', status: 'confirmed', price: 120 },
-    { id: 'apt-4', name: 'Ankit Tiwari', phone: '+91 95432 44556', barber: 'Rajesh Kumar', service: 'Haircut', time: '04:30 PM', date: 'Today', status: 'confirmed', price: 150 },
-    { id: 'apt-5', name: 'Gaurav Saxena', phone: '+91 94321 55667', barber: 'Amit Sharma', service: 'Beard Trim', time: '05:00 PM', date: 'Today', status: 'pending', price: 80 },
-  ];
+  useEffect(() => {
+    if (!shopId || !isSupabaseConfigured()) return;
+    let active = true;
+    fetchShopBookings(shopId)
+      .then(bookings => {
+        if (!active) return;
+        const rows = bookings
+          .filter(b => b.booking_type === 'scheduled')
+          .map(b => ({
+            id: b.id,
+            name: b.customer_name,
+            phone: b.customer_phone,
+            barber: b.barber?.display_name ?? 'Barber',
+            service: b.service?.name ?? 'Service',
+            time: b.scheduled_at
+              ? new Date(b.scheduled_at).toLocaleString('en-IN', {
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : 'Scheduled',
+            status: b.status,
+            price: b.service?.price ?? 0,
+          }));
+        setAppointments(rows);
+      })
+      .catch(console.error);
+    return () => {
+      active = false;
+    };
+  }, [shopId]);
+
+  const handleStatusChange = async (id: string, status: 'confirmed' | 'cancelled') => {
+    setAppointments(prev => prev.map(a => (a.id === id ? { ...a, status } : a)));
+    await updateBookingStatusRecord(id, status).catch(console.error);
+  };
 
   const filteredApts = appointments.filter(apt => {
     if (filter !== 'all' && apt.status !== filter) return false;
@@ -71,6 +126,13 @@ export default function ShopAppointmentsPage() {
             </tr>
           </thead>
           <tbody>
+            {filteredApts.length === 0 && (
+              <tr>
+                <td colSpan={8} style={{ textAlign: 'center', padding: 'var(--space-6)', color: 'var(--text-muted)' }}>
+                  No scheduled appointments found.
+                </td>
+              </tr>
+            )}
             {filteredApts.map(apt => (
               <tr key={apt.id}>
                 <td>
@@ -85,21 +147,31 @@ export default function ShopAppointmentsPage() {
                 <td>
                   <div className="flex items-center gap-1 text-xs">
                     <Clock size={12} />
-                    <span>{apt.time} ({apt.date})</span>
+                    <span>{apt.time}</span>
                   </div>
                 </td>
                 <td style={{ fontWeight: 700 }}>{formatPrice(apt.price)}</td>
                 <td>
-                  <span className={`badge ${apt.status === 'confirmed' ? 'badge-success' : 'badge-warning'}`}>
+                  <span className={`badge ${apt.status === 'confirmed' ? 'badge-success' : apt.status === 'cancelled' ? 'badge-danger' : 'badge-warning'}`}>
                     {apt.status}
                   </span>
                 </td>
                 <td>
                   <div className="flex gap-1">
-                    <button className="btn btn-ghost btn-sm" title="Confirm">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      title="Confirm"
+                      onClick={() => handleStatusChange(apt.id, 'confirmed')}
+                    >
                       <CheckCircle2 size={16} color="var(--success)" />
                     </button>
-                    <button className="btn btn-ghost btn-sm" title="Cancel">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      title="Cancel"
+                      onClick={() => handleStatusChange(apt.id, 'cancelled')}
+                    >
                       <XCircle size={16} color="var(--danger)" />
                     </button>
                   </div>
